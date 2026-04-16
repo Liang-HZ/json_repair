@@ -33,6 +33,33 @@ from .schema_repair import SchemaRepairer, load_schema_model, normalize_schema_r
 from .utils.constants import JSONReturnType
 
 
+def _json_parse_constant(token: str) -> str:
+    return token
+
+
+def _json_parse_float(value: str) -> float | str:
+    parsed = float(value)
+    if parsed == float("inf") or parsed == float("-inf"):
+        return value
+    return parsed
+
+
+def _json_loads(json_str: str) -> JSONReturnType:
+    return json.loads(
+        json_str,
+        parse_constant=_json_parse_constant,
+        parse_float=_json_parse_float,
+    )
+
+
+def _json_load(json_fd: TextIO) -> JSONReturnType:
+    return json.load(
+        json_fd,
+        parse_constant=_json_parse_constant,
+        parse_float=_json_parse_float,
+    )
+
+
 @overload
 def repair_json(
     json_str: str = "",
@@ -136,6 +163,19 @@ def repair_json(
     if schema is not None and strict:
         raise ValueError("schema and strict cannot be used together.")
 
+    if not skip_json_loads and json_fd is None and not logging and schema is None:
+        try:
+            parsed_json = _json_loads(json_str)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            pass
+        else:
+            if return_objects:
+                return parsed_json
+            if parsed_json == "":
+                return ""
+            json_dumps_args.setdefault("allow_nan", False)
+            return json.dumps(parsed_json, **json_dumps_args)
+
     parser = JSONParser(json_str, json_fd, logging, chunk_length, stream_stable, strict)
     schema_obj = schema_from_input(schema) if schema is not None else None
     repairer = (
@@ -149,7 +189,7 @@ def repair_json(
     is_valid_json = False
     try:
         if not skip_json_loads:
-            parsed_json = json.load(json_fd) if json_fd else json.loads(json_str)
+            parsed_json = _json_load(json_fd) if json_fd else _json_loads(json_str)
             if repairer is not None and schema_obj is not None:
                 # Validate here to ensure that we reject values that cannot satisfy the schema and fall back to the more expensive parser+schema repair if needed, instead of just returning the valid but schema-noncompliant JSON.
                 if repairer.is_valid(parsed_json, schema_obj):
@@ -189,6 +229,7 @@ def repair_json(
     # Avoid returning only a pair of quotes if it's an empty string
     if parsed_json == "":
         return ""
+    json_dumps_args.setdefault("allow_nan", False)
     return json.dumps(parsed_json, **json_dumps_args)
 
 

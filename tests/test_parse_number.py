@@ -31,3 +31,20 @@ def test_parse_number_edge_cases():
         == '{"rowId": "57eeeeb1-450b-482c-81b9-4be77e95dee2"}'
     )
     assert repair_json("[1, 2notanumber]") == '[1, "2notanumber"]'
+
+
+def test_nonstandard_number_literals_are_repaired_to_strings():
+    assert repair_json('{"key": NaN}') == '{"key": "NaN"}'
+    assert repair_json('{"key": Infinity}') == '{"key": "Infinity"}'
+    assert repair_json('{"key": -Infinity}') == '{"key": "-Infinity"}'
+    assert repair_json('{"key": NaN}', skip_json_loads=True) == '{"key": "NaN"}'
+    assert repair_json('{"key": Infinity}', skip_json_loads=True) == '{"key": "Infinity"}'
+    assert repair_json('{"key": -Infinity}', skip_json_loads=True) == '{"key": "-Infinity"}'
+    assert repair_json('{"items": [NaN, Infinity, -Infinity]}', return_objects=True) == {
+        "items": ["NaN", "Infinity", "-Infinity"]
+    }
+
+
+def test_number_literals_that_overflow_python_float_remain_json_serializable():
+    assert repair_json('{"key": 1e309}') == '{"key": "1e309"}'
+    assert repair_json('{"key": 1e309}', skip_json_loads=True) == '{"key": "1e309"}'
